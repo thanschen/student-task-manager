@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Task Manager - Login &amp; Register</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body class="auth-page">
+  <main class="auth-wrapper">
+    <section class="card auth-card" aria-label="Authentication">
+      <header class="auth-header">
+        <div class="brand-badge" aria-hidden="true">STM</div>
+        <h1 class="brand-title">Student Task Manager</h1>
+        <p class="brand-subtitle">
+          Organize your coursework, assignments, and daily study goals.
+        </p>
+      </header>
+
+      <!-- Toggle buttons to switch between Login and Registration -->
+      <nav class="auth-tabs" aria-label="Authentication mode">
+        <button type="button" id="showLoginBtn" class="tab-btn active" aria-pressed="true">
+          Login
+        </button>
+        <button type="button" id="showRegisterBtn" class="tab-btn" aria-pressed="false">
+          Register
+        </button>
+      </nav>
+
+      <!-- Area for success and error messages -->
+      <div id="authMessage" class="message-box hidden" role="alert" aria-live="polite"></div>
+
+      <!-- Login Form -->
+      <form id="loginForm" class="auth-form" novalidate>
+        <div class="form-group">
+          <label for="loginEmail">Email Address</label>
+          <input type="email" id="loginEmail" name="email" placeholder="student@example.com" autocomplete="email"
+            required />
+        </div>
+
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" name="password" placeholder="Enter your password"
+            autocomplete="current-password" required />
+        </div>
+
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
+          Log In
+        </button>
+      </form>
+
+      <!-- Registration Form -->
+      <form id="registerForm" class="auth-form hidden" novalidate>
+        <div class="form-group">
+          <label for="registerName">Full Name</label>
+          <input type="text" id="registerName" name="name" placeholder="Enter your full name" autocomplete="name"
+            required />
+        </div>
+
+        <div class="form-group">
+          <label for="registerEmail">Email Address</label>
+          <input type="email" id="registerEmail" name="email" placeholder="student@example.com" autocomplete="email"
+            required />
+        </div>
+
+        <div class="form-group">
+          <label for="registerPassword">Password</label>
+          <input type="password" id="registerPassword" name="password" placeholder="At least 8 characters"
+            autocomplete="new-password" minlength="8" required />
+        </div>
+
+        <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full">
+          Create Account
+        </button>
+      </form>
+    </section>
+  </main>
+
+  <script src="auth.js"></script>
+</body>
+
+</html>

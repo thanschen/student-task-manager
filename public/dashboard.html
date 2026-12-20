@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Student Task Manager - Dashboard</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="dashboard-page">
+    <!-- Top Navigation & Welcome Bar -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand">
+          <div class="brand-badge brand-badge-sm" aria-hidden="true">STM</div>
+          <span class="topbar-title">Student Task Manager</span>
+        </div>
+
+        <div class="topbar-user">
+          <p class="welcome-text">
+            Welcome, <strong id="userName">Student</strong>
+          </p>
+          <button type="button" id="logoutBtn" class="btn btn-outline">
+            Logout
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-container">
+      <!-- Feedback / Error Message Area -->
+      <div
+        id="dashboardMessage"
+        class="message-box hidden"
+        role="alert"
+        aria-live="polite"
+      ></div>
+
+      <!-- Summary Cards -->
+      <section class="summary-grid" aria-label="Task Summary">
+        <article class="summary-card card-total">
+          <p class="summary-label">Total Tasks</p>
+          <p id="totalTasksCount" class="summary-value">0</p>
+        </article>
+
+        <article class="summary-card card-pending">
+          <p class="summary-label">Pending</p>
+          <p id="pendingTasksCount" class="summary-value">0</p>
+        </article>
+
+        <article class="summary-card card-progress">
+          <p class="summary-label">In Progress</p>
+          <p id="inProgressTasksCount" class="summary-value">0</p>
+        </article>
+
+        <article class="summary-card card-completed">
+          <p class="summary-label">Completed</p>
+          <p id="completedTasksCount" class="summary-value">0</p>
+        </article>
+      </section>
+
+      <!-- Add Task Form -->
+      <section class="card add-task-section" aria-labelledby="addTaskHeading">
+        <h2 id="addTaskHeading" class="section-title">Add New Task</h2>
+        <form id="addTaskForm" class="task-form" novalidate>
+          <div class="form-group">
+            <label for="taskTitle">Task Title</label>
+            <input
+              type="text"
+              id="taskTitle"
+              name="title"
+              placeholder="e.g., Complete SQL Assignment"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="taskDescription">Description (Optional)</label>
+            <textarea
+              id="taskDescription"
+              name="description"
+              rows="3"
+              placeholder="Add any helpful notes or details..."
+            ></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="addTaskBtn" class="btn btn-primary">
+              Add Task
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Search, Filter, and Task List -->
+      <section class="card tasks-section" aria-labelledby="tasksListHeading">
+        <div class="tasks-header">
+          <h2 id="tasksListHeading" class="section-title">Your Tasks</h2>
+
+          <div class="tasks-controls">
+            <div class="control-group search-group">
+              <label for="searchInput" class="sr-only">Search tasks</label>
+              <input
+                type="search"
+                id="searchInput"
+                class="search-input"
+                placeholder="Search tasks..."
+              />
+            </div>
+
+            <div class="control-group filter-group">
+              <label for="statusFilter" class="sr-only">Filter by status</label>
+              <select id="statusFilter" class="filter-select">
+                <option value="All">All</option>
+                <option value="Pending">Pending</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Completed">Completed</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <p id="emptyTasksMessage" class="empty-state hidden">
+          No tasks found. Add a task above to get started.
+        </p>
+
+        <!-- Tasks rendered by dashboard.js will appear inside #taskList -->
+        <div id="taskList" class="task-list">
+          <!-- Sample card preview for layout & styling (replaced dynamically by dashboard.js) -->
+          <article class="task-card status-card-pending">
+            <div class="task-main">
+              <div class="task-title-row">
+                <h3 class="task-title">Sample Task Title</h3>
+                <span class="status-badge status-pending">Pending</span>
+              </div>
+              <p class="task-description">
+                Your saved tasks will appear here once connected to JavaScript.
+              </p>
+            </div>
+            <div class="task-actions">
+              <button type="button" class="btn btn-secondary btn-sm btn-edit">
+                Edit
+              </button>
+              <button type="button" class="btn btn-danger btn-sm btn-delete">
+                Delete
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <script src="dashboard.js"></script>
+  </body>
+</html>

@@ -15,7 +15,8 @@ const app = express();
 // Live Server CORS Configuration
 // Change LIVE_SERVER_PORT if VS Code Live Server uses another port
 // ============================================================
-const LIVE_SERVER_PORT = 5500;
+//const LIVE_SERVER_PORT = 5500;
+const LIVE_SERVER_PORT = 8080;
 const FRONTEND_ORIGIN = `http://localhost:${LIVE_SERVER_PORT}`;
 
 // 1. CORS middleware: allow Live Server frontend and session cookies
@@ -284,6 +285,293 @@ app.post("/api/logout", (req, res) => {
       message: "Logout successful.",
     });
   });
+});
+
+// Create one or multiple tasks for the currently logged-in user
+app.post("/api/tasks", (req, res) => {
+  try {
+    // Check if the user is logged in
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Not authenticated. Please log in.",
+      });
+    }
+
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({
+        message: "Request body must be a JSON object.",
+      });
+    }
+
+    // Check whether the request contains a "tasks" array or a single task object
+    const isMultipleTasks = body.tasks !== undefined;
+
+    if (isMultipleTasks) {
+      if (!Array.isArray(body.tasks) || body.tasks.length === 0) {
+        return res.status(400).json({
+          message: "Please provide a non-empty array of tasks.",
+        });
+      }
+    }
+
+    const rawTasks = isMultipleTasks ? body.tasks : [body];
+    const cleanedTasks = [];
+
+    // Validate and trim every task before saving anything to the database
+    for (let i = 0; i < rawTasks.length; i++) {
+      const task = rawTasks[i];
+      const prefix = isMultipleTasks ? `Task ${i + 1}: ` : "";
+
+      if (!task || typeof task !== "object" || Array.isArray(task)) {
+        return res.status(400).json({
+          message: `${prefix}Each task must be an object.`,
+        });
+      }
+
+      if (typeof task.title !== "string" || !task.title.trim()) {
+        return res.status(400).json({
+          message: `${prefix}Task title is required.`,
+        });
+      }
+
+      if (
+        task.description !== undefined &&
+        task.description !== null &&
+        typeof task.description !== "string"
+      ) {
+        return res.status(400).json({
+          message: `${prefix}Task description must be a string.`,
+        });
+      }
+
+      cleanedTasks.push({
+        title: task.title.trim(),
+        description:
+          typeof task.description === "string" ? task.description.trim() : null,
+      });
+    }
+
+    // Prepare parameterized SQL statements (status defaults to 'Pending')
+    const insertTask = db.prepare(
+      "INSERT INTO Tasks (user_id, title, description) VALUES (?, ?, ?)"
+    );
+    const selectTask = db.prepare(
+      "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ?"
+    );
+
+    if (isMultipleTasks) {
+      // Use a database transaction so either all tasks save or none save
+      const insertManyTasks = db.transaction((taskList) => {
+        const created = [];
+        for (const item of taskList) {
+          const result = insertTask.run(
+            req.session.userId,
+            item.title,
+            item.description
+          );
+          created.push(selectTask.get(result.lastInsertRowid));
+        }
+        return created;
+      });
+
+      const createdTasks = insertManyTasks(cleanedTasks);
+
+      return res.status(201).json({
+        message:
+          createdTasks.length === 1
+            ? "1 task created successfully."
+            : `${createdTasks.length} tasks created successfully.`,
+        tasks: createdTasks,
+      });
+    }
+
+    // Single task insertion
+    const singleTask = cleanedTasks[0];
+    const result = insertTask.run(
+      req.session.userId,
+      singleTask.title,
+      singleTask.description
+    );
+    const newTask = selectTask.get(result.lastInsertRowid);
+
+    return res.status(201).json({
+      message: "Task created successfully.",
+      task: newTask,
+    });
+  } catch (error) {
+    console.error("Create task error:", error);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later.",
+    });
+  }
+});
+
+// Retrieve all tasks belonging to the currently logged-in user (newest first)
+app.get("/api/tasks", (req, res) => {
+  try {
+    // Check if the user is logged in
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Not authenticated. Please log in.",
+      });
+    }
+
+    // Fetch only tasks owned by the logged-in user, sorted newest first
+    const tasks = db
+      .prepare(
+        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE user_id = ? ORDER BY created_at DESC, id DESC"
+      )
+      .all(req.session.userId);
+
+    return res.status(200).json(tasks);
+  } catch (error) {
+    console.error("Get tasks error:", error);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later.",
+    });
+  }
+});
+
+// Update one task belonging to the currently logged-in user
+app.put("/api/tasks/:id", (req, res) => {
+  try {
+    // Check if the user is logged in
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Not authenticated. Please log in.",
+      });
+    }
+
+    // Validate that the URL task ID is a positive integer
+    const rawId = req.params.id;
+    const taskId = Number(rawId);
+    if (!/^\d+$/.test(rawId) || !Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({
+        message: "Invalid task ID. Task ID must be a positive integer.",
+      });
+    }
+
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({
+        message: "Request body must be a JSON object.",
+      });
+    }
+
+    const { title, description, status } = body;
+
+    // Validate that title is provided and not empty
+    if (typeof title !== "string" || !title.trim()) {
+      return res.status(400).json({
+        message: "Task title is required.",
+      });
+    }
+
+    // Validate description if provided
+    if (
+      description !== undefined &&
+      description !== null &&
+      typeof description !== "string"
+    ) {
+      return res.status(400).json({
+        message: "Task description must be a string.",
+      });
+    }
+
+    // Validate status if provided (only allow Pending, In Progress, or Completed)
+    const allowedStatuses = ["Pending", "In Progress", "Completed"];
+    if (status !== undefined) {
+      if (typeof status !== "string" || !allowedStatuses.includes(status.trim())) {
+        return res.status(400).json({
+          message: "Status must be Pending, In Progress, or Completed.",
+        });
+      }
+    }
+
+    // Check that the task exists and belongs to the logged-in user
+    const existingTask = db
+      .prepare(
+        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ? AND user_id = ?"
+      )
+      .get(taskId, req.session.userId);
+
+    if (!existingTask) {
+      return res.status(404).json({
+        message: "Task not found.",
+      });
+    }
+
+    const cleanTitle = title.trim();
+    const cleanDescription =
+      typeof description === "string" ? description.trim() : null;
+    const cleanStatus =
+      status !== undefined ? status.trim() : existingTask.status;
+
+    // Update the task using both task ID and logged-in user ID
+    db.prepare(
+      "UPDATE Tasks SET title = ?, description = ?, status = ? WHERE id = ? AND user_id = ?"
+    ).run(cleanTitle, cleanDescription, cleanStatus, taskId, req.session.userId);
+
+    // Fetch and return the updated task
+    const updatedTask = db
+      .prepare(
+        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ? AND user_id = ?"
+      )
+      .get(taskId, req.session.userId);
+
+    return res.status(200).json({
+      message: "Task updated successfully.",
+      task: updatedTask,
+    });
+  } catch (error) {
+    console.error("Update task error:", error);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later.",
+    });
+  }
+});
+
+// Delete one task belonging to the currently logged-in user
+app.delete("/api/tasks/:id", (req, res) => {
+  try {
+    // Check if the user is logged in
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Not authenticated. Please log in.",
+      });
+    }
+
+    // Validate that the URL task ID is a positive integer
+    const rawId = req.params.id;
+    const taskId = Number(rawId);
+    if (!/^\d+$/.test(rawId) || !Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({
+        message: "Invalid task ID. Task ID must be a positive integer.",
+      });
+    }
+
+    // Delete the task only if it matches both task ID and logged-in user ID
+    const result = db
+      .prepare("DELETE FROM Tasks WHERE id = ? AND user_id = ?")
+      .run(taskId, req.session.userId);
+
+    // If no row was deleted, the task does not exist or belongs to another user
+    if (result.changes === 0) {
+      return res.status(404).json({
+        message: "Task not found.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Task deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete task error:", error);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later.",
+    });
+  }
 });
 
 // Start the server using PORT from .env, defaulting to 3000
