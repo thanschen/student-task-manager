@@ -26,10 +26,35 @@ db.exec(`
     title TEXT NOT NULL,
     description TEXT,
     status TEXT NOT NULL DEFAULT 'Pending',
+    priority TEXT NOT NULL DEFAULT 'Medium',
+    due_date TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES Users(id)
   );
 `);
+
+// Safe migration (Feature 1): add priority column to existing Tasks table if missing
+const taskColumns = db.prepare("PRAGMA table_info(Tasks)").all();
+const hasPriorityColumn = taskColumns.some(
+  (column) => column.name === "priority"
+);
+
+if (!hasPriorityColumn) {
+  db.exec(
+    "ALTER TABLE Tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'Medium';"
+  );
+  console.log("Added priority column to existing Tasks table.");
+}
+
+// Safe migration (Feature 2): add due_date column to existing Tasks table if missing
+const hasDueDateColumn = taskColumns.some(
+  (column) => column.name === "due_date"
+);
+
+if (!hasDueDateColumn) {
+  db.exec("ALTER TABLE Tasks ADD COLUMN due_date TEXT DEFAULT NULL;");
+  console.log("Added due_date column to existing Tasks table.");
+}
 
 console.log("Users and Tasks tables are ready.");
 

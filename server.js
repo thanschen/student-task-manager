@@ -11,6 +11,69 @@ const db = require("./db");
 
 const app = express();
 
+// Allowed task priority values
+const ALLOWED_PRIORITIES = ["Low", "Medium", "High"];
+
+// ============================================================
+// Feature 2: Due Date Helper Functions (UTC YYYY-MM-DD convention)
+// SQLite CURRENT_TIMESTAMP stores created_at in UTC, so all date
+// validation and overdue checks use UTC YYYY-MM-DD dates for consistency.
+// ============================================================
+function getTodayDateUTC() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isValidDateString(dateStr) {
+  if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return false;
+  }
+
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    utcDate.getUTCFullYear() === year &&
+    utcDate.getUTCMonth() === month - 1 &&
+    utcDate.getUTCDate() === day
+  );
+}
+
+function validateDueDate(rawDueDate, minDate) {
+  if (rawDueDate === undefined || rawDueDate === null) {
+    return { valid: true, value: null };
+  }
+
+  if (typeof rawDueDate !== "string") {
+    return {
+      valid: false,
+      message: "Due date must be a string in YYYY-MM-DD format or null.",
+    };
+  }
+
+  const trimmedDate = rawDueDate.trim();
+  if (!isValidDateString(trimmedDate)) {
+    return {
+      valid: false,
+      message: "Invalid due date. Use a valid calendar date in YYYY-MM-DD format.",
+    };
+  }
+
+  if (minDate && trimmedDate < minDate) {
+    return {
+      valid: false,
+      message: `Due date cannot be earlier than the task creation date (${minDate}).`,
+    };
+  }
+
+  return { valid: true, value: trimmedDate };
+}
+
+function isTaskOverdue(task, todayUTC) {
+  return Boolean(
+    task.due_date && task.due_date < todayUTC && task.status !== "Completed"
+  );
+}
+
 // ============================================================
 // Live Server CORS Configuration
 // Change LIVE_SERVER_PORT if VS Code Live Server uses another port
@@ -317,6 +380,7 @@ app.post("/api/tasks", (req, res) => {
 
     const rawTasks = isMultipleTasks ? body.tasks : [body];
     const cleanedTasks = [];
+    const todayUTC = getTodayDateUTC();
 
     // Validate and trim every task before saving anything to the database
     for (let i = 0; i < rawTasks.length; i++) {
@@ -345,19 +409,43 @@ app.post("/api/tasks", (req, res) => {
         });
       }
 
+      // Validate priority if provided, otherwise default to Medium
+      let cleanPriority = "Medium";
+      if (task.priority !== undefined) {
+        if (
+          typeof task.priority !== "string" ||
+          !ALLOWED_PRIORITIES.includes(task.priority.trim())
+        ) {
+          return res.status(400).json({
+            message: `${prefix}Priority must be Low, Medium, or High.`,
+          });
+        }
+        cleanPriority = task.priority.trim();
+      }
+
+      // Feature 2: Validate optional due_date against today's UTC creation date
+      const dueDateCheck = validateDueDate(task.due_date, todayUTC);
+      if (!dueDateCheck.valid) {
+        return res.status(400).json({
+          message: `${prefix}${dueDateCheck.message}`,
+        });
+      }
+
       cleanedTasks.push({
         title: task.title.trim(),
         description:
           typeof task.description === "string" ? task.description.trim() : null,
+        priority: cleanPriority,
+        dueDate: dueDateCheck.value,
       });
     }
 
     // Prepare parameterized SQL statements (status defaults to 'Pending')
     const insertTask = db.prepare(
-      "INSERT INTO Tasks (user_id, title, description) VALUES (?, ?, ?)"
+      "INSERT INTO Tasks (user_id, title, description, priority, due_date) VALUES (?, ?, ?, ?, ?)"
     );
     const selectTask = db.prepare(
-      "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ?"
+      "SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE id = ?"
     );
 
     if (isMultipleTasks) {
@@ -368,7 +456,9 @@ app.post("/api/tasks", (req, res) => {
           const result = insertTask.run(
             req.session.userId,
             item.title,
-            item.description
+            item.description,
+            item.priority,
+            item.dueDate
           );
           created.push(selectTask.get(result.lastInsertRowid));
         }
@@ -391,7 +481,9 @@ app.post("/api/tasks", (req, res) => {
     const result = insertTask.run(
       req.session.userId,
       singleTask.title,
-      singleTask.description
+      singleTask.description,
+      singleTask.priority,
+      singleTask.dueDate
     );
     const newTask = selectTask.get(result.lastInsertRowid);
 
@@ -408,6 +500,7 @@ app.post("/api/tasks", (req, res) => {
 });
 
 // Retrieve all tasks belonging to the currently logged-in user (newest first)
+// Optional query parameters: ?priority=Low|Medium|High and ?due_date=YYYY-MM-DD
 app.get("/api/tasks", (req, res) => {
   try {
     // Check if the user is logged in
@@ -417,14 +510,47 @@ app.get("/api/tasks", (req, res) => {
       });
     }
 
-    // Fetch only tasks owned by the logged-in user, sorted newest first
-    const tasks = db
-      .prepare(
-        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE user_id = ? ORDER BY created_at DESC, id DESC"
-      )
-      .all(req.session.userId);
+    const { priority, due_date } = req.query;
+    const conditions = ["user_id = ?"];
+    const params = [req.session.userId];
 
-    return res.status(200).json(tasks);
+    // Validate optional priority filter
+    if (priority !== undefined) {
+      if (
+        typeof priority !== "string" ||
+        !ALLOWED_PRIORITIES.includes(priority.trim())
+      ) {
+        return res.status(400).json({
+          message: "Invalid priority filter. Priority must be Low, Medium, or High.",
+        });
+      }
+      conditions.push("priority = ?");
+      params.push(priority.trim());
+    }
+
+    // Feature 2: Validate optional due_date filter
+    if (due_date !== undefined) {
+      if (typeof due_date !== "string" || !isValidDateString(due_date.trim())) {
+        return res.status(400).json({
+          message: "Invalid due_date filter. Use a valid calendar date in YYYY-MM-DD format.",
+        });
+      }
+      conditions.push("due_date = ?");
+      params.push(due_date.trim());
+    }
+
+    // Fetch matching tasks owned by the logged-in user, sorted newest first
+    const query = `SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC, id DESC`;
+    const tasks = db.prepare(query).all(...params);
+
+    // Feature 2: Dynamically calculate overdue status without storing it in SQLite
+    const todayUTC = getTodayDateUTC();
+    const tasksWithOverdue = tasks.map((task) => ({
+      ...task,
+      is_overdue: isTaskOverdue(task, todayUTC),
+    }));
+
+    return res.status(200).json(tasksWithOverdue);
   } catch (error) {
     console.error("Get tasks error:", error);
     return res.status(500).json({
@@ -459,12 +585,24 @@ app.put("/api/tasks/:id", (req, res) => {
       });
     }
 
-    const { title, description, status } = body;
+    const { title, description, status, priority, due_date } = body;
 
-    // Validate that title is provided and not empty
-    if (typeof title !== "string" || !title.trim()) {
+    if (
+      title === undefined &&
+      description === undefined &&
+      status === undefined &&
+      priority === undefined &&
+      due_date === undefined
+    ) {
       return res.status(400).json({
-        message: "Task title is required.",
+        message: "Please provide at least one field to update.",
+      });
+    }
+
+    // Validate title if provided
+    if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+      return res.status(400).json({
+        message: "Task title cannot be empty.",
       });
     }
 
@@ -489,10 +627,32 @@ app.put("/api/tasks/:id", (req, res) => {
       }
     }
 
+    // Validate priority if provided (only allow Low, Medium, or High)
+    if (priority !== undefined) {
+      if (
+        typeof priority !== "string" ||
+        !ALLOWED_PRIORITIES.includes(priority.trim())
+      ) {
+        return res.status(400).json({
+          message: "Priority must be Low, Medium, or High.",
+        });
+      }
+    }
+
+    // Check due_date format/calendar validity before querying
+    if (due_date !== undefined) {
+      const formatCheck = validateDueDate(due_date, null);
+      if (!formatCheck.valid) {
+        return res.status(400).json({
+          message: formatCheck.message,
+        });
+      }
+    }
+
     // Check that the task exists and belongs to the logged-in user
     const existingTask = db
       .prepare(
-        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ? AND user_id = ?"
+        "SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE id = ? AND user_id = ?"
       )
       .get(taskId, req.session.userId);
 
@@ -502,21 +662,49 @@ app.put("/api/tasks/:id", (req, res) => {
       });
     }
 
-    const cleanTitle = title.trim();
+    // Feature 2: Validate due_date against the task's original creation date (UTC)
+    let cleanDueDate = existingTask.due_date;
+    if (due_date !== undefined) {
+      const creationDate = existingTask.created_at.slice(0, 10);
+      const dueDateCheck = validateDueDate(due_date, creationDate);
+      if (!dueDateCheck.valid) {
+        return res.status(400).json({
+          message: dueDateCheck.message,
+        });
+      }
+      cleanDueDate = dueDateCheck.value;
+    }
+
+    const cleanTitle =
+      title !== undefined ? title.trim() : existingTask.title;
     const cleanDescription =
-      typeof description === "string" ? description.trim() : null;
+      description === undefined
+        ? existingTask.description
+        : typeof description === "string"
+          ? description.trim()
+          : null;
     const cleanStatus =
       status !== undefined ? status.trim() : existingTask.status;
+    const cleanPriority =
+      priority !== undefined ? priority.trim() : existingTask.priority;
 
     // Update the task using both task ID and logged-in user ID
     db.prepare(
-      "UPDATE Tasks SET title = ?, description = ?, status = ? WHERE id = ? AND user_id = ?"
-    ).run(cleanTitle, cleanDescription, cleanStatus, taskId, req.session.userId);
+      "UPDATE Tasks SET title = ?, description = ?, status = ?, priority = ?, due_date = ? WHERE id = ? AND user_id = ?"
+    ).run(
+      cleanTitle,
+      cleanDescription,
+      cleanStatus,
+      cleanPriority,
+      cleanDueDate,
+      taskId,
+      req.session.userId
+    );
 
     // Fetch and return the updated task
     const updatedTask = db
       .prepare(
-        "SELECT id, user_id, title, description, status, created_at FROM Tasks WHERE id = ? AND user_id = ?"
+        "SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE id = ? AND user_id = ?"
       )
       .get(taskId, req.session.userId);
 
