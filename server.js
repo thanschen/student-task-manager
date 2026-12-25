@@ -11,8 +11,19 @@ const db = require("./db");
 
 const app = express();
 
-// Allowed task priority values
+// Allowed task status and priority values
+const ALLOWED_STATUSES = ["Pending", "In Progress", "Completed"];
 const ALLOWED_PRIORITIES = ["Low", "Medium", "High"];
+
+// Feature 3: Whitelist of supported SQL sorting expressions (prevents SQL injection)
+const TASK_SORT_OPTIONS = {
+  newest: "ORDER BY created_at DESC, id DESC",
+  oldest: "ORDER BY created_at ASC, id ASC",
+  due_date:
+    "ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date ASC, id ASC",
+  priority:
+    "ORDER BY CASE priority WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 ELSE 4 END, id ASC",
+};
 
 // ============================================================
 // Feature 2: Due Date Helper Functions (UTC YYYY-MM-DD convention)
@@ -499,8 +510,9 @@ app.post("/api/tasks", (req, res) => {
   }
 });
 
-// Retrieve all tasks belonging to the currently logged-in user (newest first)
-// Optional query parameters: ?priority=Low|Medium|High and ?due_date=YYYY-MM-DD
+// Retrieve all tasks belonging to the currently logged-in user
+// Supports optional filtering (?search=, ?status=, ?priority=, ?due_date=)
+// and sorting (?sort=newest|oldest|due_date|priority)
 app.get("/api/tasks", (req, res) => {
   try {
     // Check if the user is logged in
@@ -510,9 +522,38 @@ app.get("/api/tasks", (req, res) => {
       });
     }
 
-    const { priority, due_date } = req.query;
+    const { search, status, priority, due_date, sort } = req.query;
     const conditions = ["user_id = ?"];
     const params = [req.session.userId];
+
+    // Feature 3: Validate optional search query (matches title or description)
+    if (search !== undefined) {
+      if (typeof search !== "string") {
+        return res.status(400).json({
+          message: "Invalid search parameter.",
+        });
+      }
+      const cleanSearch = search.trim();
+      if (cleanSearch) {
+        conditions.push("(title LIKE ? OR COALESCE(description, '') LIKE ?)");
+        const searchPattern = `%${cleanSearch}%`;
+        params.push(searchPattern, searchPattern);
+      }
+    }
+
+    // Feature 3: Validate optional status filter
+    if (status !== undefined) {
+      if (
+        typeof status !== "string" ||
+        !ALLOWED_STATUSES.includes(status.trim())
+      ) {
+        return res.status(400).json({
+          message: "Invalid status filter. Status must be Pending, In Progress, or Completed.",
+        });
+      }
+      conditions.push("status = ?");
+      params.push(status.trim());
+    }
 
     // Validate optional priority filter
     if (priority !== undefined) {
@@ -539,8 +580,23 @@ app.get("/api/tasks", (req, res) => {
       params.push(due_date.trim());
     }
 
-    // Fetch matching tasks owned by the logged-in user, sorted newest first
-    const query = `SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC, id DESC`;
+    // Feature 3: Validate optional sort parameter against the predefined whitelist
+    let orderByClause = TASK_SORT_OPTIONS.newest;
+    if (sort !== undefined) {
+      if (
+        typeof sort !== "string" ||
+        !Object.prototype.hasOwnProperty.call(TASK_SORT_OPTIONS, sort.trim())
+      ) {
+        return res.status(400).json({
+          message:
+            "Invalid sort parameter. Allowed values: newest, oldest, due_date, priority.",
+        });
+      }
+      orderByClause = TASK_SORT_OPTIONS[sort.trim()];
+    }
+
+    // Fetch matching tasks owned by the logged-in user with filters applied before sorting
+    const query = `SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE ${conditions.join(" AND ")} ${orderByClause}`;
     const tasks = db.prepare(query).all(...params);
 
     // Feature 2: Dynamically calculate overdue status without storing it in SQLite
@@ -618,9 +674,8 @@ app.put("/api/tasks/:id", (req, res) => {
     }
 
     // Validate status if provided (only allow Pending, In Progress, or Completed)
-    const allowedStatuses = ["Pending", "In Progress", "Completed"];
     if (status !== undefined) {
-      if (typeof status !== "string" || !allowedStatuses.includes(status.trim())) {
+      if (typeof status !== "string" || !ALLOWED_STATUSES.includes(status.trim())) {
         return res.status(400).json({
           message: "Status must be Pending, In Progress, or Completed.",
         });
