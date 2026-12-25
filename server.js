@@ -57,7 +57,7 @@ function validateDueDate(rawDueDate, minDate) {
   if (typeof rawDueDate !== "string") {
     return {
       valid: false,
-      message: "Due date must be a string in YYYY-MM-DD format or null.",
+      message: "Due date must be a valid date in YYYY-MM-DD format.",
     };
   }
 
@@ -65,7 +65,7 @@ function validateDueDate(rawDueDate, minDate) {
   if (!isValidDateString(trimmedDate)) {
     return {
       valid: false,
-      message: "Invalid due date. Use a valid calendar date in YYYY-MM-DD format.",
+      message: "Due date must be a valid date in YYYY-MM-DD format.",
     };
   }
 
@@ -86,6 +86,66 @@ function isTaskOverdue(task, todayUTC) {
 }
 
 // ============================================================
+// Feature 5: Reusable Task Validation Helpers
+// ============================================================
+function parsePositiveIntId(rawId) {
+  const id = Number(rawId);
+  if (!/^\d+$/.test(rawId) || !Number.isInteger(id) || id <= 0) {
+    return null;
+  }
+  return id;
+}
+
+function validateTaskTitle(rawTitle) {
+  if (typeof rawTitle !== "string" || !rawTitle.trim()) {
+    return { valid: false, message: "Task title cannot be empty." };
+  }
+  return { valid: true, value: rawTitle.trim() };
+}
+
+function validateTaskDescription(rawDescription) {
+  if (rawDescription === undefined || rawDescription === null) {
+    return { valid: true, value: null };
+  }
+  if (typeof rawDescription !== "string") {
+    return { valid: false, message: "Task description must be a string." };
+  }
+  return { valid: true, value: rawDescription.trim() };
+}
+
+function validateTaskStatus(rawStatus, defaultStatus) {
+  if (rawStatus === undefined) {
+    return { valid: true, value: defaultStatus };
+  }
+  if (
+    typeof rawStatus !== "string" ||
+    !ALLOWED_STATUSES.includes(rawStatus.trim())
+  ) {
+    return {
+      valid: false,
+      message: "Status must be Pending, In Progress, or Completed.",
+    };
+  }
+  return { valid: true, value: rawStatus.trim() };
+}
+
+function validateTaskPriority(rawPriority, defaultPriority) {
+  if (rawPriority === undefined) {
+    return { valid: true, value: defaultPriority };
+  }
+  if (
+    typeof rawPriority !== "string" ||
+    !ALLOWED_PRIORITIES.includes(rawPriority.trim())
+  ) {
+    return {
+      valid: false,
+      message: "Priority must be Low, Medium, or High.",
+    };
+  }
+  return { valid: true, value: rawPriority.trim() };
+}
+
+// ============================================================
 // Live Server CORS Configuration
 // Change LIVE_SERVER_PORT if VS Code Live Server uses another port
 // ============================================================
@@ -103,6 +163,16 @@ app.use(
 
 // 2. JSON middleware: parse incoming JSON request bodies
 app.use(express.json());
+
+// Feature 5: Return clean JSON 400 when a request contains malformed JSON
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({
+      message: "Invalid JSON format in request body.",
+    });
+  }
+  return next(err);
+});
 
 // 3. Session middleware: manage user login sessions with cookies
 app.use(
@@ -404,37 +474,35 @@ app.post("/api/tasks", (req, res) => {
         });
       }
 
-      if (typeof task.title !== "string" || !task.title.trim()) {
+      // Feature 5: Validate title, description, status, priority, and due_date using shared helpers
+      const titleCheck = validateTaskTitle(task.title);
+      if (!titleCheck.valid) {
         return res.status(400).json({
-          message: `${prefix}Task title is required.`,
+          message: `${prefix}${titleCheck.message}`,
         });
       }
 
-      if (
-        task.description !== undefined &&
-        task.description !== null &&
-        typeof task.description !== "string"
-      ) {
+      const descriptionCheck = validateTaskDescription(task.description);
+      if (!descriptionCheck.valid) {
         return res.status(400).json({
-          message: `${prefix}Task description must be a string.`,
+          message: `${prefix}${descriptionCheck.message}`,
         });
       }
 
-      // Validate priority if provided, otherwise default to Medium
-      let cleanPriority = "Medium";
-      if (task.priority !== undefined) {
-        if (
-          typeof task.priority !== "string" ||
-          !ALLOWED_PRIORITIES.includes(task.priority.trim())
-        ) {
-          return res.status(400).json({
-            message: `${prefix}Priority must be Low, Medium, or High.`,
-          });
-        }
-        cleanPriority = task.priority.trim();
+      const statusCheck = validateTaskStatus(task.status, "Pending");
+      if (!statusCheck.valid) {
+        return res.status(400).json({
+          message: `${prefix}${statusCheck.message}`,
+        });
       }
 
-      // Feature 2: Validate optional due_date against today's UTC creation date
+      const priorityCheck = validateTaskPriority(task.priority, "Medium");
+      if (!priorityCheck.valid) {
+        return res.status(400).json({
+          message: `${prefix}${priorityCheck.message}`,
+        });
+      }
+
       const dueDateCheck = validateDueDate(task.due_date, todayUTC);
       if (!dueDateCheck.valid) {
         return res.status(400).json({
@@ -443,17 +511,17 @@ app.post("/api/tasks", (req, res) => {
       }
 
       cleanedTasks.push({
-        title: task.title.trim(),
-        description:
-          typeof task.description === "string" ? task.description.trim() : null,
-        priority: cleanPriority,
+        title: titleCheck.value,
+        description: descriptionCheck.value,
+        status: statusCheck.value,
+        priority: priorityCheck.value,
         dueDate: dueDateCheck.value,
       });
     }
 
-    // Prepare parameterized SQL statements (status defaults to 'Pending')
+    // Prepare parameterized SQL statements
     const insertTask = db.prepare(
-      "INSERT INTO Tasks (user_id, title, description, priority, due_date) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO Tasks (user_id, title, description, status, priority, due_date) VALUES (?, ?, ?, ?, ?, ?)"
     );
     const selectTask = db.prepare(
       "SELECT id, user_id, title, description, status, priority, due_date, created_at FROM Tasks WHERE id = ?"
@@ -468,6 +536,7 @@ app.post("/api/tasks", (req, res) => {
             req.session.userId,
             item.title,
             item.description,
+            item.status,
             item.priority,
             item.dueDate
           );
@@ -493,6 +562,7 @@ app.post("/api/tasks", (req, res) => {
       req.session.userId,
       singleTask.title,
       singleTask.description,
+      singleTask.status,
       singleTask.priority,
       singleTask.dueDate
     );
@@ -541,32 +611,28 @@ app.get("/api/tasks", (req, res) => {
       }
     }
 
-    // Feature 3: Validate optional status filter
+    // Feature 3 & 5: Validate optional status filter using shared helper
     if (status !== undefined) {
-      if (
-        typeof status !== "string" ||
-        !ALLOWED_STATUSES.includes(status.trim())
-      ) {
+      const statusCheck = validateTaskStatus(status, null);
+      if (!statusCheck.valid) {
         return res.status(400).json({
-          message: "Invalid status filter. Status must be Pending, In Progress, or Completed.",
+          message: statusCheck.message,
         });
       }
       conditions.push("status = ?");
-      params.push(status.trim());
+      params.push(statusCheck.value);
     }
 
-    // Validate optional priority filter
+    // Feature 5: Validate optional priority filter using shared helper
     if (priority !== undefined) {
-      if (
-        typeof priority !== "string" ||
-        !ALLOWED_PRIORITIES.includes(priority.trim())
-      ) {
+      const priorityCheck = validateTaskPriority(priority, null);
+      if (!priorityCheck.valid) {
         return res.status(400).json({
-          message: "Invalid priority filter. Priority must be Low, Medium, or High.",
+          message: priorityCheck.message,
         });
       }
       conditions.push("priority = ?");
-      params.push(priority.trim());
+      params.push(priorityCheck.value);
     }
 
     // Feature 2: Validate optional due_date filter
@@ -615,6 +681,44 @@ app.get("/api/tasks", (req, res) => {
   }
 });
 
+// Feature 4: Retrieve dynamic dashboard summary counts for the logged-in user
+app.get("/api/tasks/summary", (req, res) => {
+  try {
+    // Check if the user is logged in
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Not authenticated. Please log in.",
+      });
+    }
+
+    // Reuse Feature 2's UTC YYYY-MM-DD convention for consistent overdue counts
+    const todayUTC = getTodayDateUTC();
+
+    const summary = db
+      .prepare(
+        `
+        SELECT
+          COUNT(*) AS total,
+          COALESCE(SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END), 0) AS pending,
+          COALESCE(SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END), 0) AS in_progress,
+          COALESCE(SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END), 0) AS completed,
+          COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND due_date < ? AND status != 'Completed' THEN 1 ELSE 0 END), 0) AS overdue,
+          COALESCE(SUM(CASE WHEN priority = 'High' THEN 1 ELSE 0 END), 0) AS high_priority
+        FROM Tasks
+        WHERE user_id = ?
+        `
+      )
+      .get(todayUTC, req.session.userId);
+
+    return res.status(200).json(summary);
+  } catch (error) {
+    console.error("Get task summary error:", error);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later.",
+    });
+  }
+});
+
 // Update one task belonging to the currently logged-in user
 app.put("/api/tasks/:id", (req, res) => {
   try {
@@ -626,9 +730,8 @@ app.put("/api/tasks/:id", (req, res) => {
     }
 
     // Validate that the URL task ID is a positive integer
-    const rawId = req.params.id;
-    const taskId = Number(rawId);
-    if (!/^\d+$/.test(rawId) || !Number.isInteger(taskId) || taskId <= 0) {
+    const taskId = parsePositiveIntId(req.params.id);
+    if (!taskId) {
       return res.status(400).json({
         message: "Invalid task ID. Task ID must be a positive integer.",
       });
@@ -655,42 +758,32 @@ app.put("/api/tasks/:id", (req, res) => {
       });
     }
 
-    // Validate title if provided
-    if (title !== undefined && (typeof title !== "string" || !title.trim())) {
-      return res.status(400).json({
-        message: "Task title cannot be empty.",
-      });
-    }
-
-    // Validate description if provided
-    if (
-      description !== undefined &&
-      description !== null &&
-      typeof description !== "string"
-    ) {
-      return res.status(400).json({
-        message: "Task description must be a string.",
-      });
-    }
-
-    // Validate status if provided (only allow Pending, In Progress, or Completed)
-    if (status !== undefined) {
-      if (typeof status !== "string" || !ALLOWED_STATUSES.includes(status.trim())) {
-        return res.status(400).json({
-          message: "Status must be Pending, In Progress, or Completed.",
-        });
+    // Feature 5: Validate supplied update fields using shared helpers
+    if (title !== undefined) {
+      const titleCheck = validateTaskTitle(title);
+      if (!titleCheck.valid) {
+        return res.status(400).json({ message: titleCheck.message });
       }
     }
 
-    // Validate priority if provided (only allow Low, Medium, or High)
+    if (description !== undefined) {
+      const descCheck = validateTaskDescription(description);
+      if (!descCheck.valid) {
+        return res.status(400).json({ message: descCheck.message });
+      }
+    }
+
+    if (status !== undefined) {
+      const statusCheck = validateTaskStatus(status, null);
+      if (!statusCheck.valid) {
+        return res.status(400).json({ message: statusCheck.message });
+      }
+    }
+
     if (priority !== undefined) {
-      if (
-        typeof priority !== "string" ||
-        !ALLOWED_PRIORITIES.includes(priority.trim())
-      ) {
-        return res.status(400).json({
-          message: "Priority must be Low, Medium, or High.",
-        });
+      const priorityCheck = validateTaskPriority(priority, null);
+      if (!priorityCheck.valid) {
+        return res.status(400).json({ message: priorityCheck.message });
       }
     }
 
@@ -735,9 +828,7 @@ app.put("/api/tasks/:id", (req, res) => {
     const cleanDescription =
       description === undefined
         ? existingTask.description
-        : typeof description === "string"
-          ? description.trim()
-          : null;
+        : validateTaskDescription(description).value;
     const cleanStatus =
       status !== undefined ? status.trim() : existingTask.status;
     const cleanPriority =
@@ -786,9 +877,8 @@ app.delete("/api/tasks/:id", (req, res) => {
     }
 
     // Validate that the URL task ID is a positive integer
-    const rawId = req.params.id;
-    const taskId = Number(rawId);
-    if (!/^\d+$/.test(rawId) || !Number.isInteger(taskId) || taskId <= 0) {
+    const taskId = parsePositiveIntId(req.params.id);
+    if (!taskId) {
       return res.status(400).json({
         message: "Invalid task ID. Task ID must be a positive integer.",
       });
