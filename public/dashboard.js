@@ -1,28 +1,41 @@
 // Backend API base URL
 const API_BASE_URL = "http://localhost:3000";
 
+// Allowed values matching backend validation
+const ALLOWED_STATUSES = ["Pending", "In Progress", "Completed"];
+const ALLOWED_PRIORITIES = ["Low", "Medium", "High"];
+
 // Get DOM elements from dashboard.html
 const userNameEl = document.getElementById("userName");
 const logoutBtn = document.getElementById("logoutBtn");
 const dashboardMessage = document.getElementById("dashboardMessage");
 
+// Six summary card elements
 const totalTasksCount = document.getElementById("totalTasksCount");
 const pendingTasksCount = document.getElementById("pendingTasksCount");
 const inProgressTasksCount = document.getElementById("inProgressTasksCount");
 const completedTasksCount = document.getElementById("completedTasksCount");
+const overdueTasksCount = document.getElementById("overdueTasksCount");
+const highPriorityTasksCount = document.getElementById("highPriorityTasksCount");
 
+// Add task form elements
 const addTaskForm = document.getElementById("addTaskForm");
 const taskTitleInput = document.getElementById("taskTitle");
 const taskDescriptionInput = document.getElementById("taskDescription");
+const taskPrioritySelect = document.getElementById("taskPriority");
+const taskDueDateInput = document.getElementById("taskDueDate");
+const taskStatusSelect = document.getElementById("taskStatus");
 const addTaskBtn = document.getElementById("addTaskBtn");
 
+// Search, filter, sort, and list elements
 const searchInput = document.getElementById("searchInput");
 const statusFilter = document.getElementById("statusFilter");
+const priorityFilter = document.getElementById("priorityFilter");
+const sortSelect = document.getElementById("sortSelect");
 const emptyTasksMessage = document.getElementById("emptyTasksMessage");
 const taskListEl = document.getElementById("taskList");
 
-// Store all tasks loaded from the backend
-let allTasks = [];
+let searchDebounceTimer = null;
 
 // Show a feedback message in #dashboardMessage
 function showDashboardMessage(message, type) {
@@ -38,7 +51,49 @@ function hideDashboardMessage() {
   dashboardMessage.classList.remove("success", "error");
 }
 
-// Map a task status to existing CSS classes in style.css
+// Return today's UTC date in YYYY-MM-DD format (matches backend UTC convention)
+function getTodayDateUTC() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Validate an optional YYYY-MM-DD date string against a minimum date
+function validateDueDateInput(dateStr, minDate) {
+  if (!dateStr) {
+    return { valid: true, value: null };
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return {
+      valid: false,
+      message: "Due date must be a valid date in YYYY-MM-DD format.",
+    };
+  }
+
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  const isValidCalendarDate =
+    utcDate.getUTCFullYear() === year &&
+    utcDate.getUTCMonth() === month - 1 &&
+    utcDate.getUTCDate() === day;
+
+  if (!isValidCalendarDate) {
+    return {
+      valid: false,
+      message: "Due date must be a valid calendar date.",
+    };
+  }
+
+  if (minDate && dateStr < minDate) {
+    return {
+      valid: false,
+      message: `Due date cannot be earlier than ${minDate}.`,
+    };
+  }
+
+  return { valid: true, value: dateStr };
+}
+
+// Map task status to existing CSS classes in style.css
 function getStatusClasses(status) {
   if (status === "In Progress") {
     return {
@@ -58,7 +113,37 @@ function getStatusClasses(status) {
   };
 }
 
-// Format SQLite UTC timestamp (YYYY-MM-DD HH:MM:SS) for readable display
+// Map task priority to CSS badge classes
+function getPriorityBadgeClass(priority) {
+  if (priority === "High") {
+    return "priority-high";
+  }
+  if (priority === "Low") {
+    return "priority-low";
+  }
+  return "priority-medium";
+}
+
+// Format a YYYY-MM-DD due date string cleanly without timezone day-shift
+function formatDueDate(dueDate) {
+  if (!dueDate) {
+    return "Not set";
+  }
+
+  const parsedDate = new Date(`${dueDate}T00:00:00Z`);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return dueDate;
+  }
+
+  return parsedDate.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// Format SQLite UTC timestamp (YYYY-MM-DD HH:MM:SS) for display
 function formatCreatedDate(dateString) {
   if (!dateString) {
     return "Unknown date";
@@ -76,7 +161,18 @@ function formatCreatedDate(dateString) {
   });
 }
 
-// 1. Check whether the user has an active session
+// Check whether a task is overdue (uses backend flag or calculates from due_date & status)
+function isTaskOverdue(task) {
+  if (typeof task.is_overdue === "boolean") {
+    return task.is_overdue;
+  }
+  const todayUTC = getTodayDateUTC();
+  return Boolean(
+    task.due_date && task.due_date < todayUTC && task.status !== "Completed"
+  );
+}
+
+// Check whether the user has an active session via GET /api/me
 async function checkSession() {
   try {
     const response = await fetch(`${API_BASE_URL}/api/me`, {
@@ -104,36 +200,51 @@ async function checkSession() {
   }
 }
 
-// 7. Update the four dashboard summary count cards
-function updateSummaryCounts(tasks) {
-  const total = tasks.length;
-  let pending = 0;
-  let inProgress = 0;
-  let completed = 0;
+// Load all six summary counts from GET /api/tasks/summary
+async function loadSummary() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/tasks/summary`, {
+      method: "GET",
+      credentials: "include",
+    });
 
-  for (const task of tasks) {
-    if (task.status === "Pending") {
-      pending += 1;
-    } else if (task.status === "In Progress") {
-      inProgress += 1;
-    } else if (task.status === "Completed") {
-      completed += 1;
+    if (response.status === 401) {
+      window.location.href = "index.html";
+      return;
     }
-  }
 
-  totalTasksCount.textContent = String(total);
-  pendingTasksCount.textContent = String(pending);
-  inProgressTasksCount.textContent = String(inProgress);
-  completedTasksCount.textContent = String(completed);
+    const data = await response.json();
+    if (!response.ok) {
+      showDashboardMessage(
+        data.message || "Failed to load summary counts.",
+        "error"
+      );
+      return;
+    }
+
+    totalTasksCount.textContent = String(data.total ?? 0);
+    pendingTasksCount.textContent = String(data.pending ?? 0);
+    inProgressTasksCount.textContent = String(data.in_progress ?? 0);
+    completedTasksCount.textContent = String(data.completed ?? 0);
+    overdueTasksCount.textContent = String(data.overdue ?? 0);
+    highPriorityTasksCount.textContent = String(data.high_priority ?? 0);
+  } catch (error) {
+    console.error("Load summary error:", error);
+    showDashboardMessage(
+      "Unable to load dashboard summary counts.",
+      "error"
+    );
+  }
 }
 
-// Build an inline edit form inside a task card so the user can edit title, description, and status
+// Build an inline edit form inside a task card with title, description, status, priority, and due_date
 function openEditForm(cardElement, task) {
   cardElement.textContent = "";
+  cardElement.classList.remove("task-card-overdue");
 
   const form = document.createElement("form");
-  form.className = "task-form";
-  form.style.width = "100%";
+  form.className = "task-form task-edit-form";
+  form.noValidate = true;
 
   // Title field
   const titleGroup = document.createElement("div");
@@ -150,11 +261,46 @@ function openEditForm(cardElement, task) {
   const descGroup = document.createElement("div");
   descGroup.className = "form-group";
   const descLabel = document.createElement("label");
-  descLabel.textContent = "Description";
+  descLabel.textContent = "Description (Optional)";
   const descInput = document.createElement("textarea");
   descInput.rows = 2;
   descInput.value = task.description || "";
   descGroup.append(descLabel, descInput);
+
+  // Priority, Due Date, and Status row
+  const metaRow = document.createElement("div");
+  metaRow.className = "form-row";
+
+  // Priority dropdown
+  const priorityGroup = document.createElement("div");
+  priorityGroup.className = "form-group";
+  const priorityLabel = document.createElement("label");
+  priorityLabel.textContent = "Priority";
+  const prioritySelect = document.createElement("select");
+
+  for (const priorityOption of ALLOWED_PRIORITIES) {
+    const option = document.createElement("option");
+    option.value = priorityOption;
+    option.textContent = priorityOption;
+    if ((task.priority || "Medium") === priorityOption) {
+      option.selected = true;
+    }
+    prioritySelect.appendChild(option);
+  }
+  priorityGroup.append(priorityLabel, prioritySelect);
+
+  // Due Date picker
+  const dueDateGroup = document.createElement("div");
+  dueDateGroup.className = "form-group";
+  const dueDateLabel = document.createElement("label");
+  dueDateLabel.textContent = "Due Date (Optional)";
+  const dueDateInput = document.createElement("input");
+  dueDateInput.type = "date";
+  dueDateInput.value = task.due_date || "";
+  if (task.created_at) {
+    dueDateInput.min = task.created_at.slice(0, 10);
+  }
+  dueDateGroup.append(dueDateLabel, dueDateInput);
 
   // Status dropdown
   const statusGroup = document.createElement("div");
@@ -163,8 +309,7 @@ function openEditForm(cardElement, task) {
   statusLabel.textContent = "Status";
   const statusSelect = document.createElement("select");
 
-  const allowedStatuses = ["Pending", "In Progress", "Completed"];
-  for (const statusOption of allowedStatuses) {
+  for (const statusOption of ALLOWED_STATUSES) {
     const option = document.createElement("option");
     option.value = statusOption;
     option.textContent = statusOption;
@@ -175,6 +320,8 @@ function openEditForm(cardElement, task) {
   }
   statusGroup.append(statusLabel, statusSelect);
 
+  metaRow.append(priorityGroup, dueDateGroup, statusGroup);
+
   // Save and Cancel buttons
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "task-actions";
@@ -182,7 +329,7 @@ function openEditForm(cardElement, task) {
   const saveBtn = document.createElement("button");
   saveBtn.type = "submit";
   saveBtn.className = "btn btn-primary btn-sm";
-  saveBtn.textContent = "Save";
+  saveBtn.textContent = "Save Changes";
 
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
@@ -190,17 +337,42 @@ function openEditForm(cardElement, task) {
   cancelBtn.textContent = "Cancel";
 
   cancelBtn.addEventListener("click", () => {
-    renderTasks();
+    hideDashboardMessage();
+    loadTasks();
   });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    hideDashboardMessage();
+
     const updatedTitle = titleInput.value.trim();
     const updatedDescription = descInput.value.trim();
     const updatedStatus = statusSelect.value;
+    const updatedPriority = prioritySelect.value;
+    const rawDueDate = dueDateInput.value.trim();
 
     if (!updatedTitle) {
       showDashboardMessage("Task title cannot be empty.", "error");
+      return;
+    }
+
+    if (!ALLOWED_PRIORITIES.includes(updatedPriority)) {
+      showDashboardMessage("Priority must be Low, Medium, or High.", "error");
+      return;
+    }
+
+    if (!ALLOWED_STATUSES.includes(updatedStatus)) {
+      showDashboardMessage(
+        "Status must be Pending, In Progress, or Completed.",
+        "error"
+      );
+      return;
+    }
+
+    const creationDate = task.created_at ? task.created_at.slice(0, 10) : null;
+    const dueDateCheck = validateDueDateInput(rawDueDate, creationDate);
+    if (!dueDateCheck.valid) {
+      showDashboardMessage(dueDateCheck.message, "error");
       return;
     }
 
@@ -209,21 +381,28 @@ function openEditForm(cardElement, task) {
       title: updatedTitle,
       description: updatedDescription,
       status: updatedStatus,
+      priority: updatedPriority,
+      due_date: dueDateCheck.value,
     });
     saveBtn.disabled = false;
   });
 
   actionsDiv.append(saveBtn, cancelBtn);
-  form.append(titleGroup, descGroup, statusGroup, actionsDiv);
+  form.append(titleGroup, descGroup, metaRow, actionsDiv);
   cardElement.appendChild(form);
 }
 
 // Create a safe DOM element for a single task card
 function createTaskCard(task) {
   const { cardClass, badgeClass } = getStatusClasses(task.status);
+  const priorityValue = task.priority || "Medium";
+  const overdue = isTaskOverdue(task);
 
   const card = document.createElement("article");
   card.className = `task-card ${cardClass}`;
+  if (overdue) {
+    card.classList.add("task-card-overdue");
+  }
 
   const mainDiv = document.createElement("div");
   mainDiv.className = "task-main";
@@ -239,17 +418,38 @@ function createTaskCard(task) {
   statusBadge.className = `status-badge ${badgeClass}`;
   statusBadge.textContent = task.status;
 
-  titleRow.append(titleHeading, statusBadge);
+  const priorityBadge = document.createElement("span");
+  priorityBadge.className = `priority-badge ${getPriorityBadgeClass(priorityValue)}`;
+  priorityBadge.textContent = `${priorityValue} Priority`;
+
+  titleRow.append(titleHeading, statusBadge, priorityBadge);
+
+  if (overdue) {
+    const overdueBadge = document.createElement("span");
+    overdueBadge.className = "overdue-badge";
+    overdueBadge.textContent = "Overdue";
+    titleRow.appendChild(overdueBadge);
+  }
 
   const descParagraph = document.createElement("p");
   descParagraph.className = "task-description";
   descParagraph.textContent = task.description || "No description provided.";
 
-  const dateParagraph = document.createElement("p");
-  dateParagraph.className = "task-description";
-  dateParagraph.textContent = `Created: ${formatCreatedDate(task.created_at)}`;
+  const metaRow = document.createElement("div");
+  metaRow.className = "task-meta-row";
 
-  mainDiv.append(titleRow, descParagraph, dateParagraph);
+  const dueSpan = document.createElement("span");
+  dueSpan.className = overdue
+    ? "task-meta-item task-meta-overdue"
+    : "task-meta-item";
+  dueSpan.textContent = `Due: ${formatDueDate(task.due_date)}`;
+
+  const createdSpan = document.createElement("span");
+  createdSpan.className = "task-meta-item";
+  createdSpan.textContent = `Created: ${formatCreatedDate(task.created_at)}`;
+
+  metaRow.append(dueSpan, createdSpan);
+  mainDiv.append(titleRow, descParagraph, metaRow);
 
   // Edit and Delete buttons
   const actionsDiv = document.createElement("div");
@@ -277,49 +477,54 @@ function createTaskCard(task) {
   return card;
 }
 
-// 6. Filter tasks by search text and status, then render them in #taskList
-function renderTasks() {
-  const searchTerm = searchInput.value.trim().toLowerCase();
-  const selectedStatus = statusFilter.value;
-
-  const filteredTasks = allTasks.filter((task) => {
-    const matchesStatus =
-      selectedStatus === "All" || task.status === selectedStatus;
-
-    const titleText = (task.title || "").toLowerCase();
-    const descriptionText = (task.description || "").toLowerCase();
-    const matchesSearch =
-      !searchTerm ||
-      titleText.includes(searchTerm) ||
-      descriptionText.includes(searchTerm);
-
-    return matchesStatus && matchesSearch;
-  });
-
-  // Clear existing task cards safely
+// Render a list of task objects safely inside #taskList
+function renderTasks(tasks, hasActiveFilters) {
   taskListEl.textContent = "";
 
-  if (filteredTasks.length === 0) {
-    emptyTasksMessage.textContent =
-      allTasks.length === 0
-        ? "No tasks found. Add a task above to get started."
-        : "No tasks match your search or filter.";
+  if (tasks.length === 0) {
+    emptyTasksMessage.textContent = hasActiveFilters
+      ? "No tasks match your search or filter criteria."
+      : "No tasks found. Add a task above to get started.";
     emptyTasksMessage.classList.remove("hidden");
     return;
   }
 
   emptyTasksMessage.classList.add("hidden");
 
-  for (const task of filteredTasks) {
+  for (const task of tasks) {
     const card = createTaskCard(task);
     taskListEl.appendChild(card);
   }
 }
 
-// 2. Load all tasks for the logged-in user from GET /api/tasks
+// Load tasks from GET /api/tasks with combined search, status, priority, and sort params
 async function loadTasks() {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/tasks`, {
+    const params = new URLSearchParams();
+    const searchTerm = searchInput.value.trim();
+    const selectedStatus = statusFilter.value;
+    const selectedPriority = priorityFilter.value;
+    const selectedSort = sortSelect.value;
+
+    if (searchTerm) {
+      params.set("search", searchTerm);
+    }
+    if (selectedStatus && selectedStatus !== "All") {
+      params.set("status", selectedStatus);
+    }
+    if (selectedPriority && selectedPriority !== "All") {
+      params.set("priority", selectedPriority);
+    }
+    if (selectedSort) {
+      params.set("sort", selectedSort);
+    }
+
+    const queryString = params.toString();
+    const url = queryString
+      ? `${API_BASE_URL}/api/tasks?${queryString}`
+      : `${API_BASE_URL}/api/tasks`;
+
+    const response = await fetch(url, {
       method: "GET",
       credentials: "include",
     });
@@ -336,9 +541,11 @@ async function loadTasks() {
       return;
     }
 
-    allTasks = Array.isArray(data) ? data : [];
-    updateSummaryCounts(allTasks);
-    renderTasks();
+    const tasks = Array.isArray(data) ? data : [];
+    const hasActiveFilters = Boolean(
+      searchTerm || selectedStatus !== "All" || selectedPriority !== "All"
+    );
+    renderTasks(tasks, hasActiveFilters);
   } catch (error) {
     console.error("Load tasks error:", error);
     showDashboardMessage(
@@ -348,16 +555,43 @@ async function loadTasks() {
   }
 }
 
-// 3. Add a new task using POST /api/tasks
+// Refresh both task list and dashboard summary counts
+async function refreshDashboard() {
+  await Promise.all([loadTasks(), loadSummary()]);
+}
+
+// Add a new task using POST /api/tasks
 addTaskForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   hideDashboardMessage();
 
   const title = taskTitleInput.value.trim();
   const description = taskDescriptionInput.value.trim();
+  const priority = taskPrioritySelect.value;
+  const status = taskStatusSelect.value;
+  const rawDueDate = taskDueDateInput.value.trim();
 
   if (!title) {
-    showDashboardMessage("Please enter a task title.", "error");
+    showDashboardMessage("Task title cannot be empty.", "error");
+    return;
+  }
+
+  if (!ALLOWED_PRIORITIES.includes(priority)) {
+    showDashboardMessage("Priority must be Low, Medium, or High.", "error");
+    return;
+  }
+
+  if (!ALLOWED_STATUSES.includes(status)) {
+    showDashboardMessage(
+      "Status must be Pending, In Progress, or Completed.",
+      "error"
+    );
+    return;
+  }
+
+  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateUTC());
+  if (!dueDateCheck.valid) {
+    showDashboardMessage(dueDateCheck.message, "error");
     return;
   }
 
@@ -370,7 +604,13 @@ addTaskForm.addEventListener("submit", async (event) => {
         "Content-Type": "application/json",
       },
       credentials: "include",
-      body: JSON.stringify({ title, description }),
+      body: JSON.stringify({
+        title,
+        description,
+        priority,
+        status,
+        due_date: dueDateCheck.value,
+      }),
     });
 
     if (response.status === 401) {
@@ -386,8 +626,10 @@ addTaskForm.addEventListener("submit", async (event) => {
     }
 
     addTaskForm.reset();
+    taskPrioritySelect.value = "Medium";
+    taskStatusSelect.value = "Pending";
     showDashboardMessage("Task added successfully.", "success");
-    await loadTasks();
+    await refreshDashboard();
   } catch (error) {
     console.error("Add task error:", error);
     showDashboardMessage(
@@ -399,7 +641,7 @@ addTaskForm.addEventListener("submit", async (event) => {
   }
 });
 
-// 4. Update a task using PUT /api/tasks/:id
+// Update a task using PUT /api/tasks/:id
 async function updateTask(taskId, updatedData) {
   hideDashboardMessage();
 
@@ -414,6 +656,8 @@ async function updateTask(taskId, updatedData) {
         title: updatedData.title,
         description: updatedData.description,
         status: updatedData.status,
+        priority: updatedData.priority,
+        due_date: updatedData.due_date,
       }),
     });
 
@@ -430,7 +674,7 @@ async function updateTask(taskId, updatedData) {
     }
 
     showDashboardMessage("Task updated successfully.", "success");
-    await loadTasks();
+    await refreshDashboard();
   } catch (error) {
     console.error("Update task error:", error);
     showDashboardMessage(
@@ -440,7 +684,7 @@ async function updateTask(taskId, updatedData) {
   }
 }
 
-// 5. Delete a task using DELETE /api/tasks/:id
+// Delete a task using DELETE /api/tasks/:id
 async function deleteTask(taskId, taskTitle) {
   const confirmed = window.confirm(
     `Are you sure you want to delete "${taskTitle}"?`
@@ -470,7 +714,7 @@ async function deleteTask(taskId, taskTitle) {
     }
 
     showDashboardMessage("Task deleted successfully.", "success");
-    await loadTasks();
+    await refreshDashboard();
   } catch (error) {
     console.error("Delete task error:", error);
     showDashboardMessage(
@@ -480,7 +724,7 @@ async function deleteTask(taskId, taskTitle) {
   }
 }
 
-// 8. Log out the current user using POST /api/logout
+// Log out the current user using POST /api/logout
 logoutBtn.addEventListener("click", async () => {
   hideDashboardMessage();
 
@@ -506,14 +750,25 @@ logoutBtn.addEventListener("click", async () => {
   }
 });
 
-// Re-render whenever search text or status filter changes
-searchInput.addEventListener("input", renderTasks);
-statusFilter.addEventListener("change", renderTasks);
+// Reload tasks whenever search, filters, or sort order change
+searchInput.addEventListener("input", () => {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    loadTasks();
+  }, 200);
+});
+
+statusFilter.addEventListener("change", loadTasks);
+priorityFilter.addEventListener("change", loadTasks);
+sortSelect.addEventListener("change", loadTasks);
 
 // Initialize dashboard when the page finishes loading
 document.addEventListener("DOMContentLoaded", async () => {
+  // Prevent picking past dates in Add Task date input (matches UTC creation date)
+  taskDueDateInput.min = getTodayDateUTC();
+
   const isLoggedIn = await checkSession();
   if (isLoggedIn) {
-    await loadTasks();
+    await refreshDashboard();
   }
 });

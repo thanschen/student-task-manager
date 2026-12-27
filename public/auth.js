@@ -86,6 +86,12 @@ registerForm.addEventListener("submit", async (event) => {
     return;
   }
 
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailPattern.test(email)) {
+    showAuthMessage("Please enter a valid email address.", "error");
+    return;
+  }
+
   if (password.length < 8) {
     showAuthMessage("Password must be at least 8 characters long.", "error");
     return;

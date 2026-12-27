@@ -38,6 +38,18 @@
   --completed-bg: #dcfce7;
   --completed-border: #22c55e;
 
+  --priority-high-text: #b91c1c;
+  --priority-high-bg: #fee2e2;
+  --priority-high-border: #ef4444;
+
+  --priority-medium-text: #c2410c;
+  --priority-medium-bg: #ffedd5;
+  --priority-medium-border: #f97316;
+
+  --priority-low-text: #15803d;
+  --priority-low-bg: #dcfce7;
+  --priority-low-border: #22c55e;
+
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -184,6 +196,7 @@ input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="search"],
+input[type="date"],
 textarea,
 select {
   width: 100%;
@@ -354,10 +367,10 @@ textarea {
   gap: 1.5rem;
 }
 
-/* Summary Cards */
+/* Summary Cards (6 cards: 3x2 on desktop, 2x3 on tablet, 1x6 on mobile) */
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 1rem;
 }
 
@@ -386,6 +399,14 @@ textarea {
   border-top-color: var(--completed-border);
 }
 
+.card-overdue {
+  border-top-color: var(--danger);
+}
+
+.card-high-priority {
+  border-top-color: var(--priority-high-border);
+}
+
 .summary-label {
   font-size: 0.85rem;
   font-weight: 600;
@@ -405,6 +426,12 @@ textarea {
   font-size: 1.15rem;
   font-weight: 700;
   margin-bottom: 1rem;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
 }
 
 .form-actions {
@@ -429,17 +456,20 @@ textarea {
 .tasks-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
   flex: 1;
-  max-width: 480px;
+  justify-content: flex-end;
 }
 
 .search-group {
-  flex: 1;
+  flex: 1 1 200px;
+  min-width: 180px;
 }
 
 .filter-group {
-  width: 165px;
+  flex: 0 1 170px;
+  min-width: 145px;
 }
 
 /* Task List & Task Cards */
@@ -461,6 +491,10 @@ textarea {
   border-radius: var(--radius-md);
 }
 
+.task-edit-form {
+  width: 100%;
+}
+
 .status-card-pending {
   border-left-color: var(--pending-border);
 }
@@ -471,6 +505,12 @@ textarea {
 
 .status-card-completed {
   border-left-color: var(--completed-border);
+}
+
+.task-card-overdue {
+  background-color: var(--danger-soft);
+  border-color: #fca5a5;
+  border-left-color: var(--danger);
 }
 
 .task-main {
@@ -497,6 +537,21 @@ textarea {
   font-size: 0.92rem;
   color: var(--text-muted);
   word-break: break-word;
+  margin-bottom: 0.45rem;
+}
+
+.task-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+
+.task-meta-overdue {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .task-actions {
@@ -506,8 +561,10 @@ textarea {
   flex-shrink: 0;
 }
 
-/* Status Badges */
-.status-badge {
+/* Status, Priority, and Overdue Badges */
+.status-badge,
+.priority-badge,
+.overdue-badge {
   display: inline-block;
   padding: 0.2rem 0.65rem;
   font-size: 0.78rem;
@@ -530,6 +587,29 @@ textarea {
   color: var(--completed-text);
 }
 
+.priority-high {
+  background-color: var(--priority-high-bg);
+  color: var(--priority-high-text);
+  border: 1px solid #fecaca;
+}
+
+.priority-medium {
+  background-color: var(--priority-medium-bg);
+  color: var(--priority-medium-text);
+  border: 1px solid #fed7aa;
+}
+
+.priority-low {
+  background-color: var(--priority-low-bg);
+  color: var(--priority-low-text);
+  border: 1px solid #bbf7d0;
+}
+
+.overdue-badge {
+  background-color: var(--danger);
+  color: #ffffff;
+}
+
 .empty-state {
   text-align: center;
   padding: 2rem 1rem;
@@ -545,6 +625,15 @@ textarea {
 @media (max-width: 900px) {
   .summary-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .form-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tasks-controls {
+    width: 100%;
+    justify-content: flex-start;
   }
 }
 
@@ -567,15 +656,21 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
   .tasks-controls {
     width: 100%;
-    max-width: none;
     flex-direction: column;
     align-items: stretch;
   }
 
+  .search-group,
   .filter-group {
     width: 100%;
+    flex: none;
+    min-width: 0;
   }
 
   .task-card {
