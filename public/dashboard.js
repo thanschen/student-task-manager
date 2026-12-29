@@ -35,6 +35,22 @@ const sortSelect = document.getElementById("sortSelect");
 const emptyTasksMessage = document.getElementById("emptyTasksMessage");
 const taskListEl = document.getElementById("taskList");
 
+// Filtered task count element and variables
+const filteredTaskCountEl = document.getElementById("filteredTaskCount");
+
+let filteredTaskCount = null;
+let dashboardTotalCount = null;
+
+// Update filtered task count
+function updateFilteredTaskCount() {
+  if (filteredTaskCountEl &&
+      filteredTaskCount !== null &&
+      dashboardTotalCount !== null) {
+    filteredTaskCountEl.textContent =
+      `Showing ${filteredTaskCount} of ${dashboardTotalCount} tasks`;
+  }
+}
+
 let searchDebounceTimer = null;
 
 // Show a feedback message in #dashboardMessage
@@ -173,6 +189,8 @@ function isTaskOverdue(task) {
 }
 
 // Check whether the user has an active session via GET /api/me
+
+/*
 async function checkSession() {
   try {
     const response = await fetch(`${API_BASE_URL}/api/me`, {
@@ -200,6 +218,46 @@ async function checkSession() {
   }
 }
 
+*/
+
+
+// Verify active user session
+async function checkSession() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/me`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+
+    // Redirect if the session is invalid or expired
+    if (!response.ok) {
+      window.location.replace("index.html");
+      return false;
+    }
+
+    const data = await response.json();
+
+    // Redirect if no authenticated user exists
+    if (!data.user) {
+      window.location.replace("index.html");
+      return false;
+    }
+
+    userNameEl.textContent = data.user.name || "Student";
+
+    return true;
+
+  } catch (error) {
+    console.error("Session check error:", error);
+
+    // Redirect if the backend server is unavailable
+    window.location.replace("index.html");
+    return false;
+  }
+}
+
 // Load all six summary counts from GET /api/tasks/summary
 async function loadSummary() {
   try {
@@ -223,6 +281,8 @@ async function loadSummary() {
     }
 
     totalTasksCount.textContent = String(data.total ?? 0);
+	dashboardTotalCount = Number(data.total ?? 0);
+	updateFilteredTaskCount();
     pendingTasksCount.textContent = String(data.pending ?? 0);
     inProgressTasksCount.textContent = String(data.in_progress ?? 0);
     completedTasksCount.textContent = String(data.completed ?? 0);
@@ -238,9 +298,15 @@ async function loadSummary() {
 }
 
 // Build an inline edit form inside a task card with title, description, status, priority, and due_date
+/*
 function openEditForm(cardElement, task) {
   cardElement.textContent = "";
   cardElement.classList.remove("task-card-overdue");
+*/
+
+function openEditForm(cardElement, task) {
+  cardElement.textContent = "";
+  cardElement.classList.toggle("task-card-overdue", isTaskOverdue(task));
 
   const form = document.createElement("form");
   form.className = "task-form task-edit-form";
@@ -321,6 +387,35 @@ function openEditForm(cardElement, task) {
   statusGroup.append(statusLabel, statusSelect);
 
   metaRow.append(priorityGroup, dueDateGroup, statusGroup);
+
+  // Update overdue formatting while editing
+  function updateOverdueFormatting() {
+    const isOverdue = Boolean(
+      dueDateInput.value &&
+      dueDateInput.value < getTodayDateUTC() &&
+      statusSelect.value !== "Completed"
+    );
+
+    cardElement.classList.toggle("task-card-overdue", isOverdue);
+
+    dueDateLabel.classList.toggle("task-meta-overdue", isOverdue);
+
+    dueDateInput.classList.toggle("task-meta-overdue", isOverdue);
+
+    dueDateLabel.textContent = isOverdue
+      ? "Due Date (Overdue)"
+      : "Due Date (Optional)";
+  }
+
+  // Update formatting when due date or status changes
+  dueDateInput.addEventListener("change", updateOverdueFormatting);
+  statusSelect.addEventListener("change", updateOverdueFormatting);
+
+  // Apply formatting when the edit form opens
+  updateOverdueFormatting();
+
+
+
 
   // Save and Cancel buttons
   const actionsDiv = document.createElement("div");
@@ -502,6 +597,10 @@ function createTaskCard(task) {
 // Render a list of task objects safely inside #taskList
 function renderTasks(tasks, hasActiveFilters) {
   taskListEl.textContent = "";
+
+  // Update the number of matching tasks
+  filteredTaskCount = tasks.length;
+  updateFilteredTaskCount();
 
   if (tasks.length === 0) {
     emptyTasksMessage.textContent = hasActiveFilters
@@ -834,6 +933,7 @@ sortSelect.addEventListener("change", () => {
 
 
 // Initialize dashboard when the page finishes loading
+/*
 document.addEventListener("DOMContentLoaded", async () => {
   // Prevent picking past dates in Add Task date input (matches UTC creation date)
   taskDueDateInput.min = getTodayDateUTC();
@@ -842,4 +942,24 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (isLoggedIn) {
     await refreshDashboard();
   }
+});
+*/
+
+// Initialize the protected dashboard
+document.addEventListener("DOMContentLoaded", async () => {
+  taskDueDateInput.min = getTodayDateUTC();
+
+  const isLoggedIn = await checkSession();
+
+  if (!isLoggedIn) {
+    return;
+  }
+
+  // Show dashboard only after successful authentication
+  document.body.style.visibility = "visible";
+
+  await refreshDashboard();
+
+  // Recheck session and backend connection every 10 seconds
+  setInterval(checkSession, 10000);
 });

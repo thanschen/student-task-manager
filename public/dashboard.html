@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 
-<body class="dashboard-page">
+<body class="dashboard-page" style="visibility: hidden;">
   <!-- Top Navigation & Welcome Bar -->
   <header class="topbar">
     <div class="topbar-inner">
@@ -155,6 +155,11 @@
             </select>
           </div>
         </div>
+      </div>
+
+      <!-- Display filtered task count -->
+      <div id="filteredTaskCount" class="filtered-task-count" aria-live="polite">
+        Loading tasks...
       </div>
 
       <p id="emptyTasksMessage" class="empty-state hidden">

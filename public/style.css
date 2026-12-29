@@ -682,3 +682,28 @@ textarea {
     justify-content: flex-end;
   }
 }
+
+/* Overdue due date label */
+.task-edit-form label.task-meta-overdue {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+/* Overdue due date input */
+.task-edit-form input[type="date"].task-meta-overdue {
+  color: #dc2626;
+  border-color: #dc2626;
+  font-weight: 500;
+}
+
+/* Filtered task result count */
+.filtered-task-count {
+  color: #475569;
+  background-color: #f1f5f9;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 12px 0;
+  text-align: right;
+}
