@@ -368,13 +368,35 @@ function openEditForm(cardElement, task) {
       );
       return;
     }
+    /*
+        const creationDate = task.created_at ? task.created_at.slice(0, 10) : null;
+        const dueDateCheck = validateDueDateInput(rawDueDate, creationDate);
+        if (!dueDateCheck.valid) {
+          showDashboardMessage(dueDateCheck.message, "error");
+          return;
+        }
+    
+    */
+    // Check invalid or incomplete due date
+    if (dueDateInput.validity.badInput) {
+      showDashboardMessage(
+        "Please enter a valid calendar date.",
+        "error"
+      );
+      dueDateInput.focus();
+      return;
+    }
 
     const creationDate = task.created_at ? task.created_at.slice(0, 10) : null;
     const dueDateCheck = validateDueDateInput(rawDueDate, creationDate);
+
     if (!dueDateCheck.valid) {
       showDashboardMessage(dueDateCheck.message, "error");
+      dueDateInput.focus();
       return;
     }
+
+
 
     saveBtn.disabled = true;
     await updateTask(task.id, {
@@ -589,9 +611,28 @@ addTaskForm.addEventListener("submit", async (event) => {
     return;
   }
 
+  /*
   const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateUTC());
   if (!dueDateCheck.valid) {
     showDashboardMessage(dueDateCheck.message, "error");
+    return;
+  }
+  */
+  // Check invalid or incomplete due date
+  if (taskDueDateInput.validity.badInput) {
+    showDashboardMessage(
+      "Please enter a valid calendar date.",
+      "error"
+    );
+    taskDueDateInput.focus();
+    return;
+  }
+
+  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateUTC());
+
+  if (!dueDateCheck.valid) {
+    showDashboardMessage(dueDateCheck.message, "error");
+    taskDueDateInput.focus();
     return;
   }
 
@@ -751,6 +792,8 @@ logoutBtn.addEventListener("click", async () => {
 });
 
 // Reload tasks whenever search, filters, or sort order change
+
+/*
 searchInput.addEventListener("input", () => {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
@@ -761,6 +804,34 @@ searchInput.addEventListener("input", () => {
 statusFilter.addEventListener("change", loadTasks);
 priorityFilter.addEventListener("change", loadTasks);
 sortSelect.addEventListener("change", loadTasks);
+*/
+
+// Reload tasks whenever search, filters, or sort order change
+searchInput.addEventListener("input", () => {
+  hideDashboardMessage();
+
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    loadTasks();
+  }, 200);
+});
+
+statusFilter.addEventListener("change", () => {
+  hideDashboardMessage();
+  loadTasks();
+});
+
+priorityFilter.addEventListener("change", () => {
+  hideDashboardMessage();
+  loadTasks();
+});
+
+sortSelect.addEventListener("change", () => {
+  hideDashboardMessage();
+  loadTasks();
+});
+
+
 
 // Initialize dashboard when the page finishes loading
 document.addEventListener("DOMContentLoaded", async () => {

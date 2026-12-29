@@ -1,190 +1,172 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Student Task Manager - Dashboard</title>
-    <link rel="stylesheet" href="style.css" />
-  </head>
-  <body class="dashboard-page">
-    <!-- Top Navigation & Welcome Bar -->
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="topbar-brand">
-          <div class="brand-badge brand-badge-sm" aria-hidden="true">STM</div>
-          <span class="topbar-title">Student Task Manager</span>
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Task Manager - Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body class="dashboard-page">
+  <!-- Top Navigation & Welcome Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <div class="brand-badge brand-badge-sm" aria-hidden="true">STM</div>
+        <span class="topbar-title">Student Task Manager</span>
+      </div>
+
+      <div class="topbar-user">
+        <p class="welcome-text">
+          Welcome, <strong id="userName">Student</strong>
+        </p>
+        <button type="button" id="logoutBtn" class="btn btn-outline">
+          Logout
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="dashboard-container">
+
+    <!-- Six Summary Cards -->
+    <section class="summary-grid" aria-label="Task Summary">
+      <article class="summary-card card-total">
+        <p class="summary-label">Total Tasks</p>
+        <p id="totalTasksCount" class="summary-value">0</p>
+      </article>
+
+      <article class="summary-card card-pending">
+        <p class="summary-label">Pending Tasks</p>
+        <p id="pendingTasksCount" class="summary-value">0</p>
+      </article>
+
+      <article class="summary-card card-progress">
+        <p class="summary-label">In Progress Tasks</p>
+        <p id="inProgressTasksCount" class="summary-value">0</p>
+      </article>
+
+      <article class="summary-card card-completed">
+        <p class="summary-label">Completed Tasks</p>
+        <p id="completedTasksCount" class="summary-value">0</p>
+      </article>
+
+      <article class="summary-card card-overdue">
+        <p class="summary-label">Overdue Tasks</p>
+        <p id="overdueTasksCount" class="summary-value">0</p>
+      </article>
+
+      <article class="summary-card card-high-priority">
+        <p class="summary-label">High Priority Tasks</p>
+        <p id="highPriorityTasksCount" class="summary-value">0</p>
+      </article>
+    </section>
+
+    <!-- Add Task Form -->
+    <section class="card add-task-section" aria-labelledby="addTaskHeading">
+      <h2 id="addTaskHeading" class="section-title">Add New Task</h2>
+      <!-- Feedback / Error Message Area -->
+      <div id="dashboardMessage" class="message-box hidden" role="alert" aria-live="polite"></div>
+
+      <form id="addTaskForm" class="task-form" novalidate>
+        <div class="form-group">
+          <label for="taskTitle">Task Title</label>
+          <input type="text" id="taskTitle" name="title" placeholder="e.g., Complete SQL Assignment" required />
         </div>
 
-        <div class="topbar-user">
-          <p class="welcome-text">
-            Welcome, <strong id="userName">Student</strong>
-          </p>
-          <button type="button" id="logoutBtn" class="btn btn-outline">
-            Logout
+        <div class="form-group">
+          <label for="taskDescription">Description (Optional)</label>
+          <textarea id="taskDescription" name="description" rows="3"
+            placeholder="Add any helpful notes or details..."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="taskPriority">Priority</label>
+            <select id="taskPriority" name="priority">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="taskDueDate">Due Date (Optional)</label>
+            <input type="date" id="taskDueDate" name="due_date" />
+          </div>
+
+          <div class="form-group">
+            <label for="taskStatus">Status</label>
+            <select id="taskStatus" name="status">
+              <option value="Pending" selected>Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" id="addTaskBtn" class="btn btn-primary">
+            Add Task
           </button>
         </div>
-      </div>
-    </header>
+      </form>
+    </section>
 
-    <main class="dashboard-container">
-      <!-- Feedback / Error Message Area -->
-      <div
-        id="dashboardMessage"
-        class="message-box hidden"
-        role="alert"
-        aria-live="polite"
-      ></div>
+    <!-- Search, Filter, Sort, and Task List -->
+    <section class="card tasks-section" aria-labelledby="tasksListHeading">
+      <div class="tasks-header">
+        <h2 id="tasksListHeading" class="section-title">Your Tasks</h2>
 
-      <!-- Six Summary Cards -->
-      <section class="summary-grid" aria-label="Task Summary">
-        <article class="summary-card card-total">
-          <p class="summary-label">Total Tasks</p>
-          <p id="totalTasksCount" class="summary-value">0</p>
-        </article>
-
-        <article class="summary-card card-pending">
-          <p class="summary-label">Pending Tasks</p>
-          <p id="pendingTasksCount" class="summary-value">0</p>
-        </article>
-
-        <article class="summary-card card-progress">
-          <p class="summary-label">In Progress Tasks</p>
-          <p id="inProgressTasksCount" class="summary-value">0</p>
-        </article>
-
-        <article class="summary-card card-completed">
-          <p class="summary-label">Completed Tasks</p>
-          <p id="completedTasksCount" class="summary-value">0</p>
-        </article>
-
-        <article class="summary-card card-overdue">
-          <p class="summary-label">Overdue Tasks</p>
-          <p id="overdueTasksCount" class="summary-value">0</p>
-        </article>
-
-        <article class="summary-card card-high-priority">
-          <p class="summary-label">High Priority Tasks</p>
-          <p id="highPriorityTasksCount" class="summary-value">0</p>
-        </article>
-      </section>
-
-      <!-- Add Task Form -->
-      <section class="card add-task-section" aria-labelledby="addTaskHeading">
-        <h2 id="addTaskHeading" class="section-title">Add New Task</h2>
-        <form id="addTaskForm" class="task-form" novalidate>
-          <div class="form-group">
-            <label for="taskTitle">Task Title</label>
-            <input
-              type="text"
-              id="taskTitle"
-              name="title"
-              placeholder="e.g., Complete SQL Assignment"
-              required
-            />
+        <div class="tasks-controls">
+          <div class="control-group search-group">
+            <label for="searchInput" class="sr-only">Search tasks</label>
+            <input type="search" id="searchInput" class="search-input" placeholder="Search tasks..." />
           </div>
 
-          <div class="form-group">
-            <label for="taskDescription">Description (Optional)</label>
-            <textarea
-              id="taskDescription"
-              name="description"
-              rows="3"
-              placeholder="Add any helpful notes or details..."
-            ></textarea>
+          <div class="control-group filter-group">
+            <label for="statusFilter" class="sr-only">Filter by status</label>
+            <select id="statusFilter" class="filter-select">
+              <option value="All">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+            </select>
           </div>
 
-          <div class="form-row">
-            <div class="form-group">
-              <label for="taskPriority">Priority</label>
-              <select id="taskPriority" name="priority">
-                <option value="Low">Low</option>
-                <option value="Medium" selected>Medium</option>
-                <option value="High">High</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="taskDueDate">Due Date (Optional)</label>
-              <input type="date" id="taskDueDate" name="due_date" />
-            </div>
-
-            <div class="form-group">
-              <label for="taskStatus">Status</label>
-              <select id="taskStatus" name="status">
-                <option value="Pending" selected>Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Completed">Completed</option>
-              </select>
-            </div>
+          <div class="control-group filter-group">
+            <label for="priorityFilter" class="sr-only">Filter by priority</label>
+            <select id="priorityFilter" class="filter-select">
+              <option value="All">All Priorities</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </select>
           </div>
 
-          <div class="form-actions">
-            <button type="submit" id="addTaskBtn" class="btn btn-primary">
-              Add Task
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <!-- Search, Filter, Sort, and Task List -->
-      <section class="card tasks-section" aria-labelledby="tasksListHeading">
-        <div class="tasks-header">
-          <h2 id="tasksListHeading" class="section-title">Your Tasks</h2>
-
-          <div class="tasks-controls">
-            <div class="control-group search-group">
-              <label for="searchInput" class="sr-only">Search tasks</label>
-              <input
-                type="search"
-                id="searchInput"
-                class="search-input"
-                placeholder="Search tasks..."
-              />
-            </div>
-
-            <div class="control-group filter-group">
-              <label for="statusFilter" class="sr-only">Filter by status</label>
-              <select id="statusFilter" class="filter-select">
-                <option value="All">All Statuses</option>
-                <option value="Pending">Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Completed">Completed</option>
-              </select>
-            </div>
-
-            <div class="control-group filter-group">
-              <label for="priorityFilter" class="sr-only"
-                >Filter by priority</label
-              >
-              <select id="priorityFilter" class="filter-select">
-                <option value="All">All Priorities</option>
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
-            </div>
-
-            <div class="control-group filter-group">
-              <label for="sortSelect" class="sr-only">Sort tasks</label>
-              <select id="sortSelect" class="filter-select">
-                <option value="newest" selected>Newest First</option>
-                <option value="oldest">Oldest First</option>
-                <option value="due_date">Due Date (Earliest)</option>
-                <option value="priority">Priority (High to Low)</option>
-              </select>
-            </div>
+          <div class="control-group filter-group">
+            <label for="sortSelect" class="sr-only">Sort tasks</label>
+            <select id="sortSelect" class="filter-select">
+              <option value="newest" selected>Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="due_date">Due Date (Earliest)</option>
+              <option value="priority">Priority (High to Low)</option>
+            </select>
           </div>
         </div>
+      </div>
 
-        <p id="emptyTasksMessage" class="empty-state hidden">
-          No tasks found. Add a task above to get started.
-        </p>
+      <p id="emptyTasksMessage" class="empty-state hidden">
+        No tasks found. Add a task above to get started.
+      </p>
 
-        <!-- Tasks rendered dynamically by dashboard.js appear inside #taskList -->
-        <div id="taskList" class="task-list"></div>
-      </section>
-    </main>
+      <!-- Tasks rendered dynamically by dashboard.js appear inside #taskList -->
+      <div id="taskList" class="task-list"></div>
+    </section>
+  </main>
 
-    <script src="dashboard.js"></script>
-  </body>
+  <script src="dashboard.js"></script>
+</body>
+
 </html>
