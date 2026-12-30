@@ -11,6 +11,24 @@ const db = require("./db");
 
 const app = express();
 
+
+// Log API requests and HTTP response status
+app.use((req, res, next) => {
+  const startTime = Date.now();
+
+  res.on("finish", () => {
+    const duration = Date.now() - startTime;
+
+    console.log(
+      `[${new Date().toISOString()}] ` +
+      `${req.method} ${req.path} | ` +
+      `Status: ${res.statusCode} | ${duration} ms`
+    );
+  });
+
+  next();
+});
+
 // Allowed task status and priority values
 const ALLOWED_STATUSES = ["Pending", "In Progress", "Completed"];
 const ALLOWED_PRIORITIES = ["Low", "Medium", "High"];
