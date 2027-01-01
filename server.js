@@ -48,8 +48,13 @@ const TASK_SORT_OPTIONS = {
 // SQLite CURRENT_TIMESTAMP stores created_at in UTC, so all date
 // validation and overdue checks use UTC YYYY-MM-DD dates for consistency.
 // ============================================================
-function getTodayDateUTC() {
-  return new Date().toISOString().slice(0, 10);
+// Return the local calendar date in YYYY-MM-DD format
+function getTodayDateLocal(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 function isValidDateString(dateStr) {
@@ -97,9 +102,9 @@ function validateDueDate(rawDueDate, minDate) {
   return { valid: true, value: trimmedDate };
 }
 
-function isTaskOverdue(task, todayUTC) {
+function isTaskOverdue(task, todayLocal) {
   return Boolean(
-    task.due_date && task.due_date < todayUTC && task.status !== "Completed"
+    task.due_date && task.due_date < todayLocal && task.status !== "Completed"
   );
 }
 
@@ -479,7 +484,7 @@ app.post("/api/tasks", (req, res) => {
 
     const rawTasks = isMultipleTasks ? body.tasks : [body];
     const cleanedTasks = [];
-    const todayUTC = getTodayDateUTC();
+    const todayLocal = getTodayDateLocal();
 
     // Validate and trim every task before saving anything to the database
     for (let i = 0; i < rawTasks.length; i++) {
@@ -521,7 +526,7 @@ app.post("/api/tasks", (req, res) => {
         });
       }
 
-      const dueDateCheck = validateDueDate(task.due_date, todayUTC);
+      const dueDateCheck = validateDueDate(task.due_date, todayLocal);
       if (!dueDateCheck.valid) {
         return res.status(400).json({
           message: `${prefix}${dueDateCheck.message}`,
@@ -684,10 +689,10 @@ app.get("/api/tasks", (req, res) => {
     const tasks = db.prepare(query).all(...params);
 
     // Feature 2: Dynamically calculate overdue status without storing it in SQLite
-    const todayUTC = getTodayDateUTC();
+    const todayLocal = getTodayDateLocal();
     const tasksWithOverdue = tasks.map((task) => ({
       ...task,
-      is_overdue: isTaskOverdue(task, todayUTC),
+      is_overdue: isTaskOverdue(task, todayLocal),
     }));
 
     return res.status(200).json(tasksWithOverdue);
@@ -710,7 +715,7 @@ app.get("/api/tasks/summary", (req, res) => {
     }
 
     // Reuse Feature 2's UTC YYYY-MM-DD convention for consistent overdue counts
-    const todayUTC = getTodayDateUTC();
+    const todayLocal = getTodayDateLocal();
 
     const summary = db
       .prepare(
@@ -726,7 +731,7 @@ app.get("/api/tasks/summary", (req, res) => {
         WHERE user_id = ?
         `
       )
-      .get(todayUTC, req.session.userId);
+      .get(todayLocal, req.session.userId);
 
     return res.status(200).json(summary);
   } catch (error) {
@@ -831,7 +836,11 @@ app.put("/api/tasks/:id", (req, res) => {
     // Feature 2: Validate due_date against the task's original creation date (UTC)
     let cleanDueDate = existingTask.due_date;
     if (due_date !== undefined) {
-      const creationDate = existingTask.created_at.slice(0, 10);
+      //const creationDate = existingTask.created_at.slice(0, 10);
+	  
+	  const creationDate = getTodayDateLocal(
+      new Date(existingTask.created_at.replace(" ", "T") + "Z")
+      );
       const dueDateCheck = validateDueDate(due_date, creationDate);
       if (!dueDateCheck.valid) {
         return res.status(400).json({

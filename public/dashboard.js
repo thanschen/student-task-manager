@@ -68,8 +68,16 @@ function hideDashboardMessage() {
 }
 
 // Return today's UTC date in YYYY-MM-DD format (matches backend UTC convention)
-function getTodayDateUTC() {
+/*function getTodayDateLocal() {
   return new Date().toISOString().slice(0, 10);
+}
+*/
+function getTodayDateLocal(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 // Validate an optional YYYY-MM-DD date string against a minimum date
@@ -182,9 +190,9 @@ function isTaskOverdue(task) {
   if (typeof task.is_overdue === "boolean") {
     return task.is_overdue;
   }
-  const todayUTC = getTodayDateUTC();
+  const todayLocal = getTodayDateLocal();
   return Boolean(
-    task.due_date && task.due_date < todayUTC && task.status !== "Completed"
+    task.due_date && task.due_date < todayLocal && task.status !== "Completed"
   );
 }
 
@@ -364,7 +372,9 @@ function openEditForm(cardElement, task) {
   dueDateInput.type = "date";
   dueDateInput.value = task.due_date || "";
   if (task.created_at) {
-    dueDateInput.min = task.created_at.slice(0, 10);
+    dueDateInput.min = getTodayDateLocal(
+  new Date(task.created_at.replace(" ", "T") + "Z")
+);
   }
   dueDateGroup.append(dueDateLabel, dueDateInput);
 
@@ -392,7 +402,7 @@ function openEditForm(cardElement, task) {
   function updateOverdueFormatting() {
     const isOverdue = Boolean(
       dueDateInput.value &&
-      dueDateInput.value < getTodayDateUTC() &&
+      dueDateInput.value < getTodayDateLocal() &&
       statusSelect.value !== "Completed"
     );
 
@@ -464,7 +474,9 @@ function openEditForm(cardElement, task) {
       return;
     }
     /*
-        const creationDate = task.created_at ? task.created_at.slice(0, 10) : null;
+        const creationDate = task.created_at ? getTodayDateLocal(
+  new Date(task.created_at.replace(" ", "T") + "Z")
+) : null;
         const dueDateCheck = validateDueDateInput(rawDueDate, creationDate);
         if (!dueDateCheck.valid) {
           showDashboardMessage(dueDateCheck.message, "error");
@@ -482,7 +494,9 @@ function openEditForm(cardElement, task) {
       return;
     }
 
-    const creationDate = task.created_at ? task.created_at.slice(0, 10) : null;
+    const creationDate = task.created_at ? getTodayDateLocal(
+  new Date(task.created_at.replace(" ", "T") + "Z")
+) : null;
     const dueDateCheck = validateDueDateInput(rawDueDate, creationDate);
 
     if (!dueDateCheck.valid) {
@@ -711,7 +725,7 @@ addTaskForm.addEventListener("submit", async (event) => {
   }
 
   /*
-  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateUTC());
+  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateLocal());
   if (!dueDateCheck.valid) {
     showDashboardMessage(dueDateCheck.message, "error");
     return;
@@ -727,7 +741,7 @@ addTaskForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateUTC());
+  const dueDateCheck = validateDueDateInput(rawDueDate, getTodayDateLocal());
 
   if (!dueDateCheck.valid) {
     showDashboardMessage(dueDateCheck.message, "error");
@@ -936,7 +950,7 @@ sortSelect.addEventListener("change", () => {
 /*
 document.addEventListener("DOMContentLoaded", async () => {
   // Prevent picking past dates in Add Task date input (matches UTC creation date)
-  taskDueDateInput.min = getTodayDateUTC();
+  taskDueDateInput.min = getTodayDateLocal();
 
   const isLoggedIn = await checkSession();
   if (isLoggedIn) {
@@ -947,7 +961,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // Initialize the protected dashboard
 document.addEventListener("DOMContentLoaded", async () => {
-  taskDueDateInput.min = getTodayDateUTC();
+  taskDueDateInput.min = getTodayDateLocal();
 
   const isLoggedIn = await checkSession();
 
